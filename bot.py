@@ -5,7 +5,7 @@ import logging
 import random
 from io import BytesIO
 
-from telegram import Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
+from telegram import BotCommand, Update, ReplyKeyboardMarkup, ReplyKeyboardRemove
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -319,6 +319,7 @@ async def on_postal(update: Update, context) -> int:
         f"\U0001f4c5 \u041f\u043e\u0435\u0437\u0434\u043a\u0430: {session['trip_start']} \u2013 {session['trip_end']}\n\n"
         "\U0001f680 \u0417\u0430\u043f\u0443\u0441\u043a\u0430\u044e \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433!\n\n"
         "/stop \u2014 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c\n"
+        "/restart \u2014 \u043d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e\n"
         "/status \u2014 \u0441\u0442\u0430\u0442\u0443\u0441"
     )
     await update.message.reply_text(summary, reply_markup=ReplyKeyboardRemove())
@@ -340,13 +341,30 @@ async def cmd_stop(update: Update, context) -> None:
         task.cancel()
         await update.message.reply_text(
             "\u23f9 \u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 "
-            "\u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d.\n"
-            "/start \u2014 \u043d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e"
+            "\u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d.",
+            reply_markup=ReplyKeyboardMarkup(
+                [["\U0001f504 \u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e"]],
+                one_time_keyboard=True, resize_keyboard=True,
+            ),
         )
     else:
         await update.message.reply_text(
-            "\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u043d\u0435 \u0437\u0430\u043f\u0443\u0449\u0435\u043d."
+            "\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u043d\u0435 \u0437\u0430\u043f\u0443\u0449\u0435\u043d.",
+            reply_markup=ReplyKeyboardMarkup(
+                [["\U0001f504 \u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e"]],
+                one_time_keyboard=True, resize_keyboard=True,
+            ),
         )
+
+
+async def cmd_restart(update: Update, context) -> int:
+    """Stop monitoring and restart the onboarding flow."""
+    chat_id = update.effective_chat.id
+    task = _monitor_tasks.pop(chat_id, None)
+    if task:
+        task.cancel()
+    # Delegate to /start
+    return await cmd_start(update, context)
 
 
 async def cmd_status(update: Update, context) -> None:
@@ -457,7 +475,10 @@ def build_app() -> Application:
     app = Application.builder().token(config.TELEGRAM_BOT_TOKEN).build()
 
     conv = ConversationHandler(
-        entry_points=[CommandHandler("start", cmd_start)],
+        entry_points=[
+            CommandHandler("start", cmd_start),
+            CommandHandler("restart", cmd_restart),
+        ],
         states={
             VISA_TYPE: [MessageHandler(filters.TEXT & ~filters.COMMAND, on_visa_type)],
             NUM_PERSONS: [MessageHandler(filters.TEXT & ~filters.COMMAND, on_num_persons)],
@@ -472,11 +493,39 @@ def build_app() -> Application:
             ADDRESS: [MessageHandler(filters.TEXT & ~filters.COMMAND, on_address)],
             POSTAL: [MessageHandler(filters.TEXT & ~filters.COMMAND, on_postal)],
         },
-        fallbacks=[CommandHandler("cancel", cmd_cancel)],
+        fallbacks=[
+            CommandHandler("cancel", cmd_cancel),
+            CommandHandler("restart", cmd_restart),
+        ],
     )
 
     app.add_handler(conv)
     app.add_handler(CommandHandler("stop", cmd_stop))
     app.add_handler(CommandHandler("status", cmd_status))
+    app.add_handler(CommandHandler("restart", cmd_restart))
+
+    # Handle "Начать заново" button press (outside conversation)
+    async def on_restart_button(update: Update, context) -> None:
+        if "\u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e" in update.message.text:
+            await cmd_restart(update, context)
+
+    app.add_handler(MessageHandler(
+        filters.Regex("\u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e"),
+        on_restart_button,
+    ))
+
+    # Set bot menu commands
+    app.post_init = _set_commands
 
     return app
+
+
+async def _set_commands(app: Application) -> None:
+    """Register bot commands in the Telegram menu."""
+    await app.bot.set_my_commands([
+        BotCommand("start", "\u041d\u0430\u0447\u0430\u0442\u044c"),
+        BotCommand("restart", "\u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e"),
+        BotCommand("stop", "\u041e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433"),
+        BotCommand("status", "\u0421\u0442\u0430\u0442\u0443\u0441 \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433\u0430"),
+        BotCommand("cancel", "\u041e\u0442\u043c\u0435\u043d\u0438\u0442\u044c \u0432\u0432\u043e\u0434"),
+    ])
