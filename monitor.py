@@ -36,11 +36,36 @@ async def _fill_field(page: Page, name: str, value: str):
 
 
 async def _click_next(page: Page):
-    submit = page.locator(
-        'input[type="submit"], button[type="submit"]'
+    # Try multiple selectors — the site may use various button types
+    selectors = [
+        'input[type="submit"]',
+        'button[type="submit"]',
+        'input[type="button"][value*="Next"]',
+        'input[type="button"][value*="next"]',
+        'button:has-text("Next")',
+        'a:has-text("Next")',
+        'input[value="Next"]',
+        'input[value="next"]',
+        'input[value="NEXT"]',
+        '.next-btn',
+        '.btn-next',
+        '#next',
+        'button:has-text("Далее")',
+        'input[value="Далее"]',
+    ]
+    for sel in selectors:
+        loc = page.locator(sel).last
+        if await loc.count() > 0 and await loc.is_visible():
+            await loc.click()
+            await page.wait_for_load_state("networkidle", timeout=STEP_TIMEOUT)
+            return
+
+    # Fallback: click any visible button/input that looks like a submit
+    fallback = page.locator(
+        'button, input[type="button"], input[type="submit"]'
     ).last
-    await submit.wait_for(state="visible", timeout=STEP_TIMEOUT)
-    await submit.click()
+    await fallback.wait_for(state="visible", timeout=STEP_TIMEOUT)
+    await fallback.click()
     await page.wait_for_load_state("networkidle", timeout=STEP_TIMEOUT)
 
 
@@ -100,8 +125,16 @@ async def _fill_required_fields_dynamically(page: Page):
 # Step handlers (accept session dict with user data)
 # ---------------------------------------------------------------------------
 
+async def _log_page_info(page: Page, step: str):
+    """Log current page title and URL for debugging."""
+    title = await page.title()
+    url = page.url
+    logger.info("  [%s] URL=%s title=%s", step, url, title)
+
+
 async def _step1_beginning(page: Page, session: dict):
     logger.info("Step 1: Beginning")
+    await _log_page_info(page, "step1")
     visa_code = form_data.VISA_TYPES.get(session["visa_type"], "13")
 
     await _fill_field(page, "center", form_data.CENTER_MOSCOW)
