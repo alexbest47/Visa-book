@@ -2,8 +2,8 @@
 and extracts available appointment dates from the calendar."""
 
 import logging
-import re
-from playwright.async_api import async_playwright, Page, TimeoutError as PwTimeout
+from playwright.async_api import async_playwright, Page
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 import config
 import form_data
@@ -365,7 +365,7 @@ async def check_slots() -> list[str]:
                     wait_until="networkidle",
                     timeout=STEP_TIMEOUT,
                 )
-            except PwTimeout:
+            except PlaywrightTimeout:
                 raise ConnectionError("italyvms.com is unreachable or too slow")
 
             # Give fingerprint2.js time to compute the browser fingerprint
@@ -383,15 +383,14 @@ async def check_slots() -> list[str]:
             available = await _extract_available_dates(page)
             return available
 
-        except PwTimeout as exc:
+        except PlaywrightTimeout as exc:
             logger.error("Timeout during form navigation: %s", exc)
-            # Save debug screenshot
             try:
                 await page.screenshot(path="/tmp/vms_timeout_debug.png")
                 logger.info("Debug screenshot saved to /tmp/vms_timeout_debug.png")
             except Exception:
                 pass
-            raise TimeoutError(str(exc)) from exc
+            raise TimeoutError(str(exc)) from exc  # built-in TimeoutError
 
         except ConnectionError:
             raise

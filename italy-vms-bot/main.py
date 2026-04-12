@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import random
+import signal
 import sys
 
 import config
@@ -10,14 +11,25 @@ from monitor import check_slots
 from notifier import SlotNotifier
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("main")
 
+_shutdown_event = asyncio.Event()
+
+
+def _handle_signal(sig: int, _frame) -> None:
+    logger.info("Received signal %s, shutting down...", signal.Signals(sig).name)
+    _shutdown_event.set()
+
 
 async def main() -> None:
+    # Register signal handlers for graceful shutdown
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, _handle_signal)
+
     notifier = SlotNotifier()
 
     logger.info(
@@ -33,7 +45,7 @@ async def main() -> None:
     current_min = base_min
     current_max = base_max
 
-    while True:
+    while not _shutdown_event.is_set():
         try:
             logger.info("Checking for available slots...")
             dates = await check_slots()
@@ -65,12 +77,21 @@ async def main() -> None:
 
         delay = random.randint(current_min, current_max)
         logger.info("Sleeping %d seconds before next check...", delay)
-        await asyncio.sleep(delay)
+
+        # Use event wait so SIGTERM can interrupt the sleep
+        try:
+            await asyncio.wait_for(
+                _shutdown_event.wait(), timeout=delay
+            )
+        except asyncio.TimeoutError:
+            pass  # normal: sleep expired, continue loop
+
+    logger.info("Shutdown complete")
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info("Stopped by user")
-        sys.exit(0)
+        pass
+    sys.exit(0)

@@ -39,6 +39,9 @@ def _format_date_ru(date_str: str) -> str:
 class SlotNotifier:
     """Manages Telegram notifications with dedup and error throttling."""
 
+    # Re-alert every N consecutive errors (not just on the 3rd one)
+    _REALERT_EVERY = 30
+
     def __init__(self):
         self._bot = Bot(token=config.TELEGRAM_BOT_TOKEN)
         self._chat_id = config.TELEGRAM_CHAT_ID
@@ -91,7 +94,14 @@ class SlotNotifier:
             error,
         )
 
-        if self._consecutive_errors >= 3 and not self._error_notified:
+        should_alert = (
+            self._consecutive_errors == 3
+            or (
+                self._consecutive_errors > 3
+                and self._consecutive_errors % self._REALERT_EVERY == 0
+            )
+        )
+        if should_alert:
             message = (
                 "\u26a0\ufe0f "
                 "\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 "
