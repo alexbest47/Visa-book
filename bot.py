@@ -358,12 +358,42 @@ async def cmd_stop(update: Update, context) -> None:
 
 
 async def cmd_restart(update: Update, context) -> int:
-    """Stop monitoring and restart the onboarding flow."""
+    """Restart monitoring with saved data, or start fresh if no data."""
     chat_id = update.effective_chat.id
+
+    # Stop existing monitoring
     task = _monitor_tasks.pop(chat_id, None)
     if task:
         task.cancel()
-    # Delegate to /start
+
+    # Try to load saved session
+    data = storage.load()
+    session = data.get(str(chat_id))
+
+    if session and session.get("applicants"):
+        # Reuse saved data — start monitoring immediately
+        context.user_data["session"] = session
+        names = ", ".join(
+            f"{a.get('fname', '?')} {a.get('lname', '?')}"
+            for a in session["applicants"]
+        )
+        await update.message.reply_text(
+            "\U0001f504 \u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a\u0430\u044e "
+            "\u0441 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d\u043d\u044b\u043c\u0438 "
+            "\u0434\u0430\u043d\u043d\u044b\u043c\u0438:\n\n"
+            f"\U0001f464 {names}\n"
+            f"\U0001f4cb {session.get('visa_type', '?')}\n"
+            f"\U0001f4c5 {session.get('trip_start', '?')} \u2013 "
+            f"{session.get('trip_end', '?')}\n\n"
+            "\U0001f680 \u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0437\u0430\u043f\u0443\u0449\u0435\u043d!\n\n"
+            "/stop \u2014 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c\n"
+            "/start \u2014 \u0437\u0430\u043f\u043e\u043b\u043d\u0438\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        _start_monitoring(chat_id, session, context.application)
+        return ConversationHandler.END
+
+    # No saved data — go through onboarding
     return await cmd_start(update, context)
 
 
@@ -514,18 +544,34 @@ def build_app() -> Application:
         on_restart_button,
     ))
 
-    # Set bot menu commands
-    app.post_init = _set_commands
+    # Set bot menu commands + auto-resume monitoring after restart
+    app.post_init = _post_init
 
     return app
 
 
-async def _set_commands(app: Application) -> None:
-    """Register bot commands in the Telegram menu."""
+async def _post_init(app: Application) -> None:
+    """Set bot commands and auto-resume monitoring from saved data."""
     await app.bot.set_my_commands([
         BotCommand("start", "\u041d\u0430\u0447\u0430\u0442\u044c"),
-        BotCommand("restart", "\u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e"),
-        BotCommand("stop", "\u041e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433"),
-        BotCommand("status", "\u0421\u0442\u0430\u0442\u0443\u0441 \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433\u0430"),
+        BotCommand("restart", "\u041f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433"),
+        BotCommand("stop", "\u041e\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c"),
+        BotCommand("status", "\u0421\u0442\u0430\u0442\u0443\u0441"),
         BotCommand("cancel", "\u041e\u0442\u043c\u0435\u043d\u0438\u0442\u044c \u0432\u0432\u043e\u0434"),
     ])
+
+    # Auto-resume: restart monitoring for all saved sessions
+    data = storage.load()
+    for chat_id_str, session in data.items():
+        if session.get("applicants"):
+            chat_id = int(chat_id_str)
+            logger.info("Auto-resuming monitoring for chat %s", chat_id)
+            _start_monitoring(chat_id, session, app)
+            try:
+                await app.bot.send_message(
+                    chat_id=chat_id,
+                    text="\U0001f504 \u0411\u043e\u0442 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u0442\u0438\u043b\u0441\u044f. "
+                         "\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0432\u043e\u0437\u043e\u0431\u043d\u043e\u0432\u043b\u0451\u043d \u0430\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0438.",
+                )
+            except Exception:
+                pass
