@@ -147,18 +147,25 @@ async def _step1_beginning(page: Page, session: dict):
     await _check_validation_error(page, "Beginning")
 
 
-async def _step2_processing_time(page: Page):
-    logger.info("Step 2: Processing time notice")
-    await _fill_field(page, "process_accept", "1")
-    await _click_next(page)
-    await _check_validation_error(page, "Processing time")
+async def _try_fill_field(page: Page, name: str, value: str) -> bool:
+    """Try to fill a field, return False if it doesn't exist."""
+    loc = page.locator(f'[name="{name}"]')
+    if await loc.count() == 0:
+        logger.debug("Field '%s' not found, skipping", name)
+        return False
+    await _fill_field(page, name, value)
+    return True
 
 
-async def _step3_center_notice(page: Page):
-    logger.info("Step 3: Center notice")
-    await _fill_field(page, "center_accept", "1")
-    await _click_next(page)
-    await _check_validation_error(page, "Center notice")
+async def _step_accept_and_next(page: Page, field_name: str, step_label: str):
+    """Try to accept a checkbox/field and click Next. Skip if field missing."""
+    logger.info("Step: %s", step_label)
+    found = await _try_fill_field(page, field_name, "1")
+    if found:
+        await _click_next(page)
+        await _check_validation_error(page, step_label)
+    else:
+        logger.info("  Skipping '%s' — field '%s' not on page", step_label, field_name)
 
 
 async def _step4_trip_dates(page: Page, session: dict):
@@ -321,8 +328,8 @@ async def check_slots(session: dict) -> list[str]:
             await page.wait_for_timeout(2000)
 
             await _step1_beginning(page, session)
-            await _step2_processing_time(page)
-            await _step3_center_notice(page)
+            await _step_accept_and_next(page, "process_accept", "Processing time notice")
+            await _step_accept_and_next(page, "center_accept", "Center notice")
             await _step4_trip_dates(page, session)
             await _step5_passport_data(page, applicant, session)
             await _step6_additional_substeps(page)

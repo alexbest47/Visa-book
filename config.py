@@ -28,4 +28,4 @@ if CHECK_INTERVAL_MIN > CHECK_INTERVAL_MAX:
 LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
 
 # Data file path
-DATA_FILE: str = os.getenv("DATA_FILE", "user_data.json")
+DATA_FILE: str = os.getenv("DATA_FILE", "/tmp/user_data.json")
