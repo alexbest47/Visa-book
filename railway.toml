@@ -1,6 +1,7 @@
 [build]
 builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile"
+dockerfilePath = "italy-vms-bot/Dockerfile"
+dockerContext = "italy-vms-bot"
 
 [deploy]
 restartPolicyType = "ON_FAILURE"
