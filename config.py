@@ -13,29 +13,9 @@ def _required(key: str) -> str:
 
 # Telegram
 TELEGRAM_BOT_TOKEN: str = _required("TELEGRAM_BOT_TOKEN")
-TELEGRAM_CHAT_ID: str = _required("TELEGRAM_CHAT_ID")
 
-# Monitoring
-VISA_TYPE: str = os.getenv("VISA_TYPE", "tourism")
-NUM_PERSONS: str = os.getenv("NUM_PERSONS", "1")
-TRIP_START: str = _required("TRIP_START")
-TRIP_END: str = _required("TRIP_END")
-
-# Applicant data
-APPLICANT_RULNAME: str = _required("APPLICANT_RULNAME")
-APPLICANT_RUFNAME: str = _required("APPLICANT_RUFNAME")
-APPLICANT_BIRTHDATE: str = _required("APPLICANT_BIRTHDATE")
-APPLICANT_GENDER: str = _required("APPLICANT_GENDER")
-APPLICANT_PASSNUM: str = _required("APPLICANT_PASSNUM")
-APPLICANT_LNAME: str = _required("APPLICANT_LNAME")
-APPLICANT_FNAME: str = _required("APPLICANT_FNAME")
-APPLICANT_PASSDATE: str = _required("APPLICANT_PASSDATE")
-APPLICANT_PASSTILL: str = _required("APPLICANT_PASSTILL")
-APPLICANT_CITY: str = os.getenv("APPLICANT_CITY", "Moscow")
-APPLICANT_ADDRESS: str = _required("APPLICANT_ADDRESS")
-APPLICANT_POSTAL: str = _required("APPLICANT_POSTAL")
-APPLICANT_EMAIL: str = _required("APPLICANT_EMAIL")
-APPLICANT_PHONE: str = _required("APPLICANT_PHONE")
+# Claude API (for passport OCR)
+ANTHROPIC_API_KEY: str = _required("ANTHROPIC_API_KEY")
 
 # Check interval (seconds)
 CHECK_INTERVAL_MIN: int = int(os.getenv("CHECK_INTERVAL_MIN", "90"))
@@ -46,3 +26,6 @@ if CHECK_INTERVAL_MIN > CHECK_INTERVAL_MAX:
 
 # Logging
 LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
+
+# Data file path
+DATA_FILE: str = os.getenv("DATA_FILE", "user_data.json")
