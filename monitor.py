@@ -206,7 +206,12 @@ async def _navigate_to_calendar(page: Page, session: dict, applicant: dict):
         page_html = await page.content()
 
         if _is_calendar_page(page_html):
-            logger.info("Reached calendar at step %d", step)
+            url = page.url
+            title = await page.title()
+            logger.info(
+                "Reached calendar at step %d (URL=%s title=%s)",
+                step, url, title,
+            )
             return
 
         await _log_page_info(page, f"adaptive-{step}")
@@ -225,12 +230,49 @@ async def _navigate_to_calendar(page: Page, session: dict, applicant: dict):
 
 
 def _is_calendar_page(html: str) -> bool:
-    markers = [
-        "ui-datepicker", "choice of the appointment",
-        "appointment date", "datepicker", "hasDatepicker",
-    ]
+    """Detect the APPOINTMENT CALENDAR page, not regular date input fields.
+
+    The appointment page has specific markers that distinguish it from
+    pages with regular jQuery UI datepicker date inputs (trip dates, etc.).
+    We require BOTH a datepicker element AND an appointment-related heading.
+    """
     html_lower = html.lower()
-    return any(m in html_lower for m in markers)
+
+    # Strong markers: text that only appears on the appointment page
+    appointment_markers = [
+        "choice of the appointment",
+        "choice of appointment",
+        "appointment date",
+        "select a date for your appointment",
+        "available dates",
+        "choose your appointment",
+        # Russian variants
+        "\u0432\u044b\u0431\u043e\u0440 \u0434\u0430\u0442\u044b \u0437\u0430\u043f\u0438\u0441\u0438",
+        "\u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0434\u0430\u0442\u0443",
+        "\u0434\u0430\u0442\u0430 \u0437\u0430\u043f\u0438\u0441\u0438",
+    ]
+
+    # If a strong appointment marker is found, it's definitely the calendar
+    if any(m in html_lower for m in appointment_markers):
+        return True
+
+    # Weak check: datepicker is present BUT none of the form input fields
+    # from earlier steps exist. If we still see form fields like s_date,
+    # lname, etc. — it's NOT the calendar page.
+    has_datepicker = "ui-datepicker" in html_lower
+    earlier_step_fields = [
+        'name="s_date"', 'name="f_date"',
+        'name="lname"', 'name="fname"',
+        'name="center"', 'name="vtype"',
+        'name="process_accept"', 'name="center_accept"',
+        'name="email"', 'name="rupassnum"',
+    ]
+    has_form_fields = any(f in html for f in earlier_step_fields)
+
+    if has_datepicker and not has_form_fields:
+        return True
+
+    return False
 
 
 # ---------------------------------------------------------------------------
