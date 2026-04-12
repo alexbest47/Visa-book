@@ -151,76 +151,77 @@ async def _try_fill_field(page: Page, name: str, value: str) -> bool:
     """Try to fill a field, return False if it doesn't exist."""
     loc = page.locator(f'[name="{name}"]')
     if await loc.count() == 0:
-        logger.debug("Field '%s' not found, skipping", name)
         return False
     await _fill_field(page, name, value)
     return True
 
 
-async def _step_accept_and_next(page: Page, field_name: str, step_label: str):
-    """Try to accept a checkbox/field and click Next. Skip if field missing."""
-    logger.info("Step: %s", step_label)
-    found = await _try_fill_field(page, field_name, "1")
-    if found:
-        await _click_next(page)
-        await _check_validation_error(page, step_label)
-    else:
-        logger.info("  Skipping '%s' — field '%s' not on page", step_label, field_name)
-
-
-async def _step4_trip_dates(page: Page, session: dict):
-    logger.info("Step 4: Trip dates")
-    await _fill_field(page, "s_date", session["trip_start"])
-    await _fill_field(page, "f_date", session["trip_end"])
-    await _click_next(page)
-    await _check_validation_error(page, "Trip dates")
-
-
-async def _step5_passport_data(page: Page, applicant: dict, session: dict):
-    """Step 5: Passport and personal data.
-    NOTE: field names contain CYRILLIC 'с' (U+0441)."""
-    logger.info("Step 5: Passport data")
-
+async def _fill_known_fields(page: Page, session: dict, applicant: dict):
+    """Try to fill all known fields that exist on the current page."""
     citizenship = applicant.get("citizenship", form_data.CITIZENSHIP_RUSSIA)
 
-    await _fill_field(page, form_data.FIELD_CITIZENSHIP, citizenship)
-    await _fill_field(page, "rulname", applicant.get("rulname", applicant.get("lname", "")))
-    await _fill_field(page, "rufname", applicant.get("rufname", applicant.get("fname", "")))
-    await _fill_field(page, "birthdate", applicant.get("birthdate", ""))
-    await _fill_field(page, "gender", str(applicant.get("gender", "1")))
-    await _fill_field(page, "doctype", form_data.DOCTYPE_ORDINARY)
-    await _fill_field(page, "rupassnum", applicant.get("passnum", ""))
-    await _fill_field(page, "lname", applicant.get("lname", ""))
-    await _fill_field(page, "fname", applicant.get("fname", ""))
-    await _fill_field(page, "passdate", applicant.get("passdate", ""))
-    await _fill_field(page, "passtill", applicant.get("passtill", ""))
-    await _fill_field(page, "passwhere", citizenship)
-    await _fill_field(page, form_data.FIELD_HOME_CITIZENSHIP, citizenship)
-    await _fill_field(page, "homecity", "Moscow")
-    await _fill_field(page, "homeaddress", session.get("address", "-"))
-    await _fill_field(page, "homepostal", session.get("postal", "119017"))
-    await _fill_field(page, "appemail", session.get("email", ""))
-    await _fill_field(page, "appphone", session.get("phone", ""))
+    known = {
+        # Accept checkboxes
+        "process_accept": "1",
+        "center_accept": "1",
+        "pers_info": "1",
+        "mobil_info": "1",
+        # Trip dates
+        "s_date": session.get("trip_start", ""),
+        "f_date": session.get("trip_end", ""),
+        # Passport data (cyrillic field names!)
+        form_data.FIELD_CITIZENSHIP: citizenship,
+        "rulname": applicant.get("rulname", applicant.get("lname", "")),
+        "rufname": applicant.get("rufname", applicant.get("fname", "")),
+        "birthdate": applicant.get("birthdate", ""),
+        "gender": str(applicant.get("gender", "1")),
+        "doctype": form_data.DOCTYPE_ORDINARY,
+        "rupassnum": applicant.get("passnum", ""),
+        "lname": applicant.get("lname", ""),
+        "fname": applicant.get("fname", ""),
+        "passdate": applicant.get("passdate", ""),
+        "passtill": applicant.get("passtill", ""),
+        "passwhere": citizenship,
+        form_data.FIELD_HOME_CITIZENSHIP: citizenship,
+        "homecity": "Moscow",
+        "homeaddress": session.get("address", "-"),
+        "homepostal": session.get("postal", "119017"),
+        "appemail": session.get("email", ""),
+        "appphone": session.get("phone", ""),
+    }
 
-    await _fill_required_fields_dynamically(page)
-    await _click_next(page)
-    await _check_validation_error(page, "Passport data")
+    filled = 0
+    for name, value in known.items():
+        if value and await _try_fill_field(page, name, value):
+            filled += 1
+
+    return filled
 
 
-async def _step6_additional_substeps(page: Page):
-    substep = 0
-    max_substeps = 10
-    while substep < max_substeps:
-        substep += 1
-        page_text = await page.content()
-        if _is_calendar_page(page_text):
-            logger.info("Reached calendar after %d substep(s)", substep - 1)
+async def _navigate_to_calendar(page: Page, session: dict, applicant: dict):
+    """After Step 1, adaptively fill pages and click Next until calendar."""
+    max_pages = 15
+
+    for step in range(1, max_pages + 1):
+        page_html = await page.content()
+
+        if _is_calendar_page(page_html):
+            logger.info("Reached calendar at step %d", step)
             return
-        logger.info("Step 6 substep %d: filling required fields", substep)
+
+        await _log_page_info(page, f"adaptive-{step}")
+
+        # Fill any known fields present on this page
+        filled_known = await _fill_known_fields(page, session, applicant)
+        logger.info("  Filled %d known field(s)", filled_known)
+
+        # Fill remaining required fields dynamically
         await _fill_required_fields_dynamically(page)
+
         await _click_next(page)
-        await _check_validation_error(page, f"Additional substep {substep}")
-    raise RuntimeError("Exceeded max substeps without reaching calendar")
+        await _check_validation_error(page, f"Step {step}")
+
+    raise RuntimeError("Exceeded max pages without reaching calendar")
 
 
 def _is_calendar_page(html: str) -> bool:
@@ -328,11 +329,7 @@ async def check_slots(session: dict) -> list[str]:
             await page.wait_for_timeout(2000)
 
             await _step1_beginning(page, session)
-            await _step_accept_and_next(page, "process_accept", "Processing time notice")
-            await _step_accept_and_next(page, "center_accept", "Center notice")
-            await _step4_trip_dates(page, session)
-            await _step5_passport_data(page, applicant, session)
-            await _step6_additional_substeps(page)
+            await _navigate_to_calendar(page, session, applicant)
 
             return await _extract_available_dates(page)
 
